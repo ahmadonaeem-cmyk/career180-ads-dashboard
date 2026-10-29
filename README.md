@@ -2,7 +2,7 @@
 
 A live dashboard for the Career180 Meta ad account (`act_653083320675538`), rebuilt every morning by GitHub Actions and hosted on GitHub Pages.
 
-**How it works.** Every morning at 02:37 & 03:37 UTC, `.github/workflows/refresh.yml` does four things:
+**How it works.** Early every morning (scheduled for 00:07, 03:07 and 05:07 Cairo; GitHub often starts scheduled jobs hours late, so there are three chances), `.github/workflows/refresh.yml` does four things:
 
 1. `scripts/fetch-meta.mjs` pulls up to 190 days of daily insights from the Meta Marketing API, at campaign and ad level, plus age/gender and placement breakdowns.
 2. `scripts/build.mjs` puts that data into `site/index.html` and writes one self-contained `dist/index.html`.
@@ -39,6 +39,14 @@ Go to **Repo → Settings → Pages → Build and deployment** and set Source to
 - **Share a view:** the URL hash keeps the selected range, campaign and result type. Copy the address bar to share that exact view.
 - **Change the password:** update the `DASHBOARD_PASSWORD` secret, then re-run the workflow.
 - **If the refresh fails:** the dashboard shows a "Data from … — refresh may have failed" badge after 36 hours. Check the Actions log. The usual cause is a revoked token or someone removing the system user's access to the ad account.
+
+## Testing without a token
+
+`scripts/test/mock-meta.mjs` simulates the Meta API, including this account's quirks (zero spend on day-split requests, failed report jobs). Run it from a scratch folder:
+
+```bash
+META_ACCESS_TOKEN=x META_AD_ACCOUNT_ID=1 node --import /path/to/repo/scripts/test/mock-meta.mjs /path/to/repo/scripts/fetch-meta.mjs
+```
 
 ## Local development
 

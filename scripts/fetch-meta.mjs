@@ -259,10 +259,23 @@ function insightParams({ level, fields, breakdowns }) {
 
 async function insights(opts) {
   const label = `${opts.level}${opts.breakdowns ? ` × ${opts.breakdowns}` : ''}`;
-  let rows = MODE === 'async' ? await asyncInsights(opts, since, until) : await perDayInsights(opts, since, until);
-  let problem = rowProblem(rows, opts);
-  if (problem && MODE === 'async') {
-    log(`  ${label}: async rows unusable (${problem}) — fetching day by day instead`);
+  let rows = null;
+  let problem = null;
+  if (MODE === 'async') {
+    try {
+      rows = await asyncInsights(opts, since, until);
+      problem = rowProblem(rows, opts);
+    } catch (err) {
+      problem = err.message;
+    }
+    if (problem) {
+      const msg = `${label}: async report unusable (${problem}) — fetched day by day instead`;
+      log(`  ${msg}`);
+      if (process.env.GITHUB_ACTIONS) console.log(`::warning title=Fallback::${msg}`);
+      rows = null;
+    }
+  }
+  if (!rows) {
     rows = await perDayInsights(opts, since, until);
     problem = rowProblem(rows, opts);
   }
@@ -283,7 +296,13 @@ async function asyncInsights(opts, from, to) {
   const rows = [];
   for (let s = from; s <= to; s = addDays(s, 95)) {
     const e = minDate(addDays(s, 94), to);
-    rows.push(...await runJob({ ...insightParams(opts), time_range: JSON.stringify({ since: s, until: e }), time_increment: 1 }));
+    const params = { ...insightParams(opts), time_range: JSON.stringify({ since: s, until: e }), time_increment: 1 };
+    // Meta occasionally fails a report job on its side; one retry usually goes through.
+    try { rows.push(...await runJob(params)); } catch (err) {
+      log(`  async job ${s}…${e} failed (${err.message}) — retrying once`);
+      await new Promise((r) => setTimeout(r, 30000));
+      rows.push(...await runJob(params));
+    }
   }
   return rows;
 }

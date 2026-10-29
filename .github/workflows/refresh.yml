@@ -2,10 +2,12 @@ name: Refresh dashboard
 
 on:
   schedule:
-    # Two runs, off the top of the hour (GitHub delays or drops busy :00 slots), both done
-    # before 7:00 Cairo in summer (UTC+3) and winter (UTC+2). If one is dropped, the other refreshes.
-    - cron: '37 2 * * *'
-    - cron: '37 3 * * *'
+    # GitHub runs scheduled jobs late (5-6 h here) or not at all, so start early and give it
+    # three chances: 00:07, 03:07 and 05:07 Cairo (UTC+2; an hour later in summer time).
+    # A run that finds a deployment from the last 2 hours stops straight away.
+    - cron: '7 22 * * *'
+    - cron: '7 1 * * *'
+    - cron: '7 3 * * *'
   workflow_dispatch:       # "Run workflow" button for an on-demand refresh
   push:
     branches: [main]
@@ -14,15 +16,15 @@ permissions:
   contents: write          # keepalive commit only
   pages: write
   id-token: write
-  actions: read            # lets the backup run see whether the first one succeeded
+  deployments: read        # lets a scheduled run see when the dashboard was last deployed
 
 concurrency:
   group: pages
   cancel-in-progress: false
 
 jobs:
-  # The 03:37 run is a backup: if today's scheduled refresh already succeeded, stop here so
-  # the Meta API quota isn't spent twice. Manual and push runs always go ahead.
+  # Scheduled runs stop early if the dashboard was deployed in the last 2 hours, so overlapping
+  # (late) schedules don't spend the Meta API quota twice. Manual and push runs always go ahead.
   check:
     runs-on: ubuntu-latest
     outputs:
@@ -33,11 +35,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ "${{ github.event_name }}" = "schedule" ]; then
-            n=$(gh run list -R "$GITHUB_REPOSITORY" --workflow refresh.yml --event schedule --status success \
-                  --created ">=$(date -u +%F)" --json databaseId --jq length 2>/dev/null || echo 0)
-            if [ "${n:-0}" -gt 0 ]; then
+            last=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=github-pages&per_page=1" \
+                     --jq '.[0].created_at // empty' 2>/dev/null || true)
+            if [ -n "$last" ] && [ $(( $(date +%s) - $(date -d "$last" +%s) )) -lt 7200 ]; then
               echo "skip=true" >> "$GITHUB_OUTPUT"
-              echo "::notice title=Backup run skipped::Today's scheduled refresh already succeeded."
+              echo "::notice title=Skipped::Dashboard was deployed at $last (under 2 hours ago)."
             fi
           fi
 
